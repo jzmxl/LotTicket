@@ -1,0 +1,50 @@
+
+name: Build Lot Ticket IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract source
+        run: |
+          unzip -q LotTicket-X6h-iOS.zip -d source
+          xcodebuild -version
+
+      - name: Test protocol and counter
+        working-directory: source/LotTicket
+        run: bash Tests/run.sh
+
+      - name: Compile unsigned iPhone app
+        working-directory: source/LotTicket
+        run: |
+          set -o pipefail
+          xcodebuild -project LotTicket.xcodeproj -scheme LotTicket \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package unsigned IPA
+        working-directory: source/LotTicket
+        run: |
+          mkdir -p package/Payload
+          cp -R build/Build/Products/Release-iphoneos/LotTicket.app package/Payload/
+          (cd package && zip -qry ../LotTicket-unsigned.ipa Payload)
+          unzip -t LotTicket-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LotTicket-unsigned
+          path: source/LotTicket/LotTicket-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
