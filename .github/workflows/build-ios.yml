@@ -17,7 +17,7 @@ jobs:
 
       - name: Extract source
         run: |
-          unzip -q LotTicket-X6h-iOS.zip -d source
+          unzip -q LotTicket-X6h-iOS-v2.zip -d source
           xcodebuild -version
 
       - name: Test protocol and counter
