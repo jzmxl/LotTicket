@@ -6,10 +6,20 @@ pick() { xcrun simctl list devices available | grep -E "$1" | head -1 | grep -oE
 shoot() { # device name wait args...
   local dev="$1" name="$2" wait="$3"; shift 3
   xcrun simctl terminate "$dev" com.jzmx.lotticket >/dev/null 2>&1
-  xcrun simctl launch "$dev" com.jzmx.lotticket "$@" && sleep "$wait" && xcrun simctl io "$dev" screenshot "$OUT/$name.png"
+  limit 60 xcrun simctl launch "$dev" com.jzmx.lotticket "$@" && sleep "$wait" && limit 60 xcrun simctl io "$dev" screenshot "$OUT/$name.png"
+}
+# Runs a command, but gives up after some seconds.
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+start() {
+  for try in 1 2 3; do
+    xcrun simctl boot "$1" 2>/dev/null
+    limit 240 xcrun simctl bootstatus "$1" -b >/dev/null && limit 120 xcrun simctl install "$1" "$APP" && return
+    echo "Simulator didn't start, try $try"; xcrun simctl shutdown "$1"; xcrun simctl erase "$1"
+  done
 }
 PHONE=$(pick 'iPhone 1[67] Pro \('); PAD=$(pick 'iPad (Pro|Air) 11')
-for d in $PHONE $PAD; do xcrun simctl boot "$d"; xcrun simctl bootstatus "$d" -b >/dev/null; xcrun simctl install "$d" "$APP"; xcrun simctl privacy "$d" grant bluetooth-peripheral com.jzmx.lotticket 2>/dev/null; done
+start "$PHONE"
+[[ " $* " == *" pad"* ]] && start "$PAD"
 # Pass names after the output folder to take only those.
 shift 2; ONLY=" $* "
 want() { [ "$ONLY" = "  " ] || [[ "$ONLY" == *" $1 "* ]]; }
