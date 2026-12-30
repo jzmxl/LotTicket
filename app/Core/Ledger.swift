@@ -92,9 +92,12 @@ struct Parcel: Identifiable, Equatable {
     var lots: [Int] { sales.compactMap(\.lot).sorted() }
     var name: String { buyer.map { "@" + $0 } ?? "Unknown buyer" }
     var lotText: String {
-        if lots.isEmpty { return "\(sales.count) \(sales.count == 1 ? "item" : "items"), no tickets" }
-        let missing = sales.count - lots.count
-        return (lots.count == 1 ? "Lot " : "Lots ") + lots.map(String.init).joined(separator: ", ") + (missing > 0 ? " and \(missing) without a ticket" : "")
+        let gifts = sales.filter { $0.giveaway && $0.lot == nil }.count, missing = sales.count - lots.count - gifts
+        var parts: [String] = []
+        if !lots.isEmpty { parts.append((lots.count == 1 ? "Lot " : "Lots ") + lots.map(String.init).joined(separator: ", ")) }
+        if missing > 0 { parts.append("\(missing) without a ticket") }
+        if gifts > 0 { parts.append("\(gifts) \(gifts == 1 ? "giveaway" : "giveaways")") }
+        return parts.joined(separator: ", plus ")
     }
     var total: Money? { Totals(sales).money }
 }
@@ -130,7 +133,7 @@ struct ShowSummary: Identifiable, Equatable {
     var pending: Int { sales.filter { !$0.confirmed && $0.status != "cancelled" && $0.status != "failed" }.count }
     var withoutTickets: [Sale] { id == Self.shop ? [] : sold.filter { $0.lot == nil } }
     var profit: Money? { costs.entered ? Money(amount: totals.amount - costs.total, currency: totals.currency) : nil }
-    /// Buyers with the most to pack come first, then by name.
+    /// In lot order, so the parcels follow the pile.
     var parcels: [Parcel] {
         var by: [String: Parcel] = [:]
         for s in sales where s.toPack {

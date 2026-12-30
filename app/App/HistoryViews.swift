@@ -48,6 +48,8 @@ struct HistorySheet: View {
             }
         }
         .tint(theme.dark ? theme.accent : .hex(0x0A5C8A))
+        .preferredColorScheme(theme.dark ? .dark : .light)
+        .roomy()
         .onAppear {
             tab = first
             if let id = store.focus { path = [.show(id)]; store.focus = nil }
@@ -120,7 +122,9 @@ extension Theme {
     static func sheet(_ look: Look) -> Theme { .of(look == .roll ? .roll : .desk, .good) }
 }
 extension View {
-    func themed(_ t: Theme) -> some View { scrollContentBackground(.hidden).background(t.background.ignoresSafeArea()).foregroundStyle(t.text) }
+    /// A larger sheet on iPad.
+    @ViewBuilder func roomy() -> some View { if #available(iOS 18.0, *) { presentationSizing(.page) } else { self } }
+    func themed(_ t: Theme) -> some View { scrollContentBackground(.hidden).background(t.background.ignoresSafeArea()).foregroundStyle(t.text).listSectionSpacing(14) }
 }
 
 struct PastSaleRow: View {
@@ -162,7 +166,7 @@ struct StatsSections: View {
                     Chart(s.bars) { b in
                         BarMark(x: .value("Date", b.start, unit: s.barsAreMonths ? .month : .day), y: .value("Sales", b.amount)).foregroundStyle(theme.accent).cornerRadius(3)
                     }
-                    .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: s.barsAreMonths ? .dateTime.month(.abbreviated) : .dateTime.day().month(.abbreviated)).foregroundStyle(theme.quiet) } }
+                    .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: s.barsAreMonths ? .dateTime.month(.abbreviated) : .dateTime.day().month(.defaultDigits)).foregroundStyle(theme.quiet) } }
                     .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { _ in AxisGridLine().foregroundStyle(theme.line); AxisValueLabel().foregroundStyle(theme.quiet) } }
                     .frame(height: 170).padding(.top, 10)
                 }.padding(.vertical, 6)
@@ -331,7 +335,7 @@ struct CostField: View {
     var title: String
     @Binding var value: Double?
     var body: some View {
-        LabeledContent(title) { TextField("0.00", value: $value, format: .number.precision(.fractionLength(0...2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).accessibilityLabel(title) }
+        LabeledContent(title) { TextField("0.00", value: $value, format: .number.precision(.fractionLength(2))).keyboardType(.decimalPad).multilineTextAlignment(.trailing).accessibilityLabel(title) }
     }
 }
 

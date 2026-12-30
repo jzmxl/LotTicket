@@ -23,7 +23,13 @@ struct Money: Codable, Equatable {
         else { amount = try c.decode(Double.self, forKey: .amount) }
     }
     var text: String {
-        let number = String(format: "%.2f", amount)
+        var number = String(format: "%.2f", abs(amount))
+        var i = number.count - 6
+        while i > 0 { number.insert(",", at: number.index(number.startIndex, offsetBy: i)); i -= 3 }
+        if amount <= -0.005 { return "-" + Money.symbol(number, currency) }
+        return Money.symbol(number, currency)
+    }
+    private static func symbol(_ number: String, _ currency: String) -> String {
         switch currency.uppercased() {
         case "GBP": return "£" + number
         case "EUR": return "€" + number

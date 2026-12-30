@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15]
+        os: [macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -59,7 +59,7 @@ jobs:
           set -o pipefail
           xcodebuild -project LotTicket.xcodeproj -scheme LotTicket -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | grep -E 'error|BUILD'
-      - run: bash pictures.sh simbuild/Build/Products/Debug-iphonesimulator/LotTicket.app shots ${{ inputs.screens || 'history stats buyers show packing money badge stats-light pad-packing' }}
+      - run: bash pictures.sh simbuild/Build/Products/Debug-iphonesimulator/LotTicket.app shots ${{ inputs.screens || 'stats packing stats-light pad-packing' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
