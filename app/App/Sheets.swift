@@ -9,6 +9,7 @@ struct SaleSheet: View {
 }
 struct SaleDetail: View {
     @EnvironmentObject var runner: ShowRunner
+    @ObservedObject private var history = HistoryStore.shared
     var id: String
     var body: some View {
         if let e = runner.journal.entry(id) {
@@ -16,6 +17,10 @@ struct SaleDetail: View {
                 Section {
                     LabeledContent("Status", value: e.statusText)
                     if !e.manual { LabeledContent("Buyer", value: e.headline) }
+                    if !runner.practice, let b = e.buyer.flatMap(history.buyer) {
+                        let n = history.boughtBefore(e.buyer, notIn: runner.journal.session?.showID ?? "")
+                        if n > 0 { LabeledContent("Bought before", value: "\(n) times, \(b.totals.money.text) in all") }
+                    }
                     if let t = e.item?.title { LabeledContent("Item", value: t) }
                     if let q = e.item?.quantity, q > 1 { LabeledContent("Quantity", value: String(q)) }
                     if let p = e.price { LabeledContent("Price", value: p.text) }

@@ -5,12 +5,14 @@ struct LotTicketApp: App {
     var body: some Scene { WindowGroup { RootView() } }
 }
 
-enum Sheet: String, Identifiable { case start, settings, check; var id: String { rawValue } }
+enum Sheet: String, Identifiable { case start, settings, check, history; var id: String { rawValue } }
 
 struct RootView: View {
     @StateObject private var runner = ShowRunner.shared
     @StateObject private var printer = Printer.shared
     @StateObject private var settings = AppSettings.shared
+    @StateObject private var history = HistoryStore.shared
+    @State private var historyTab = HistorySheet.Tab.shows
     @Environment(\.scenePhase) private var phase
     @State private var sheet: Sheet?
     @State private var picked: Entry?
@@ -45,15 +47,30 @@ struct RootView: View {
                 case .start: StartSheet()
                 case .settings: SettingsSheet()
                 case .check: CheckSheet()
+                case .history: HistorySheet(first: historyTab)
                 }
-            }.environmentObject(runner).environmentObject(printer).environmentObject(settings)
+            }.environmentObject(history).environmentObject(runner).environmentObject(printer).environmentObject(settings)
         }
-        .sheet(item: $picked) { SaleSheet(id: $0.id).environmentObject(runner).presentationDetents([.medium, .large]) }
+        .sheet(item: $picked) { SaleSheet(id: $0.id).environmentObject(runner).environmentObject(history).presentationDetents([.medium, .large]) }
         .confirmationDialog(runner.practice ? "End the practice show?" : "End the show?", isPresented: $confirmEnd, titleVisibility: .visible) {
-            Button("End", role: .destructive) { runner.end() }
+            Button("End", role: .destructive) {
+                let show = runner.practice ? nil : runner.journal.session?.showID
+                runner.end()
+                if let show, !show.isEmpty { history.focus = show; sheet = .history }
+            }
         } message: { Text(runner.practice ? "Your real lot numbers haven't changed." : "New sales will stop printing. Tickets already queued will still print.") }
-        .onChange(of: phase) { _, now in runner.setForeground(now != .background) }
-        .environmentObject(runner).environmentObject(printer).environmentObject(settings)
+        .onChange(of: phase) { _, now in
+            runner.setForeground(now != .background)
+            if now == .active, !runner.live { Task { await history.syncIfOld() } }
+        }
+        .task {
+            // Catches up when the app opens, then every 10 minutes while it's open between shows.
+            while !Task.isCancelled {
+                if phase != .background, !runner.live { await history.syncIfOld() }
+                try? await Task.sleep(nanoseconds: 600_000_000_000)
+            }
+        }
+        .environmentObject(history).environmentObject(runner).environmentObject(printer).environmentObject(settings)
         .onAppear(perform: demo)
     }
     private var topBar: some View {
@@ -68,6 +85,7 @@ struct RootView: View {
             } else if runner.practice {
                 Button("Close practice") { runner.leavePractice() }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).disabled(runner.busy)
             }
+            Button { historyTab = .shows; sheet = .history } label: { Image(systemName: "chart.bar.xaxis").frame(width: 44, height: 44) }.accessibilityLabel("History and statistics")
             Button { sheet = .check } label: { Image(systemName: "checklist").frame(width: 44, height: 44) }.accessibilityLabel("Pre-show check")
             Button { sheet = .settings } label: { Image(systemName: "gearshape").frame(width: 44, height: 44) }.accessibilityLabel("Settings")
         }.font(.title3).buttonStyle(.plain).padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 4)
@@ -87,6 +105,11 @@ struct RootView: View {
         case "start": sheet = .start
         case "settings": sheet = .settings
         case "check": sheet = .check
+        case "history": history.loadSample(); sheet = .history
+        case "stats": history.loadSample(); historyTab = .stats; sheet = .history
+        case "buyers": history.loadSample(); historyTab = .buyers; sheet = .history
+        case "show", "packing", "money": history.loadSample(); history.focus = d.string(forKey: "LTDemo") == "show" ? "s3" : "s2"; sheet = .history
+        case "badge": history.loadSample(); runner.startPractice(savePaper: true, began: Date().addingTimeInterval(-75))
         case "sale":
             runner.startPractice(savePaper: true, began: Date().addingTimeInterval(-40))
             Task { try? await Task.sleep(nanoseconds: 5_000_000_000); picked = runner.journal.entries.first }

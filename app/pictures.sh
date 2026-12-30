@@ -20,4 +20,7 @@ for look in desk roll board; do
   want "pad-$look" && shoot "$PAD" "pad-$look" 13 -LTLook $look -LTDemo practice
 done
 for s in start settings check sale; do want "sheet-$s" && shoot "$PHONE" "sheet-$s" 11 -LTLook desk -LTDemo $s; done
+for s in history stats buyers show packing money badge; do want "$s" && shoot "$PHONE" "$s" 11 -LTLook desk -LTDemo $s; done
+want stats-light && shoot "$PHONE" stats-light 11 -LTLook roll -LTDemo stats
+want pad-packing && shoot "$PAD" pad-packing 13 -LTLook desk -LTDemo packing
 exit 0

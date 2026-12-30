@@ -189,6 +189,26 @@ struct Journal: Codable {
         next = number
     }
 
+    // MARK: History
+    /// Lot numbers by order, for every sale that has had one.
+    var lots: [String: Int] {
+        var all = done
+        for e in entries where !e.manual && e.state != .skipped { if let n = e.number { all[e.id] = n } }
+        return all
+    }
+    /// Queues tickets for sales from a show that was missed. Anything that already had a ticket is left out.
+    mutating func addPast(_ sales: [Sale], showTitle: String) {
+        for s in sales where s.counts && done[s.id] == nil {
+            if let i = index(s.id) {
+                if entries[i].state == .skipped || entries[i].state == .waiting { queue(i) }
+                continue
+            }
+            guard let number = takeNumber() else { return }
+            entries.append(Entry(id: s.id, number: number, state: .queued, buyer: s.buyer, item: s.item, itemLooked: s.item != nil,
+                                 total: s.amount, type: s.type, showTitle: showTitle, soldAt: s.soldAt ?? Date()))
+        }
+    }
+
     // MARK: Totals
     var newestFirst: [Entry] { entries.reversed() }
     var lastPrinted: Entry? { entries.filter { $0.printedAt != nil }.max { $0.printedAt! < $1.printedAt! } }
@@ -202,8 +222,10 @@ struct Journal: Codable {
 
     /// Starting a show clears the list but remembers which sales already had a ticket.
     private mutating func archive(all: Bool) {
-        for e in entries where !e.manual { if let n = e.number, e.state != .skipped { done[e.id] = n } }
-        if all { entries = [] }
+        done = lots
+        // Tickets still waiting to print carry over, so starting a show can't lose them.
+        if all { entries = entries.filter { $0.state == .queued || $0.state == .printing || $0.wantsCopy } }
+        for e in entries { done[e.id] = nil }
         if done.count > 20_000 { done = Dictionary(uniqueKeysWithValues: done.sorted { $0.value > $1.value }.prefix(10_000).map { ($0.key, $0.value) }) }
     }
 }

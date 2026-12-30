@@ -5,6 +5,7 @@ struct WhatnotError: LocalizedError {
     var text: String
     var rejected = false
     var retryAfter: Double?
+    var code: Int?
     var errorDescription: String? { text }
 }
 
@@ -57,10 +58,10 @@ struct WhatnotAPI: SaleSource {
         guard let http = response as? HTTPURLResponse else { throw WhatnotError(text: "Whatnot sent an odd reply.") }
         switch http.statusCode {
         case 200: return (data, http)
-        case 401: throw WhatnotError(text: "The token is wrong or has expired. Replace it in Settings.", rejected: true)
-        case 403: throw WhatnotError(text: "The token isn't allowed to read this. Check its permissions on Whatnot.", rejected: true)
-        case 429: throw WhatnotError(text: "Whatnot asked us to slow down.", retryAfter: http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init))
-        default: throw WhatnotError(text: "Whatnot had a problem (\(http.statusCode)).")
+        case 401: throw WhatnotError(text: "The token is wrong or has expired. Replace it in Settings.", rejected: true, code: 401)
+        case 403: throw WhatnotError(text: "The token isn't allowed to read this. Check its permissions on Whatnot.", rejected: true, code: 403)
+        case 429: throw WhatnotError(text: "Whatnot asked us to slow down.", retryAfter: http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init), code: 429)
+        default: throw WhatnotError(text: "Whatnot had a problem (\(http.statusCode)).", code: http.statusCode)
         }
     }
     private func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
@@ -87,8 +88,10 @@ struct WhatnotAPI: SaleSource {
     func items(_ orderID: String) async throws -> [OrderItem] {
         try read(LossyPage<OrderItem>.self, try await get(["orders", orderID, "items"], Self.paging(nil)).0).data
     }
-    func shows(_ status: String) async throws -> [Show] {
+    func shows(_ status: String) async throws -> [Show] { try await showPage(status, cursor: nil).data }
+    func showPage(_ status: String, cursor: String?) async throws -> LossyPage<Show> {
         let query = [URLQueryItem(name: "status", value: status), URLQueryItem(name: "limit", value: "20"), URLQueryItem(name: "reverse", value: status == "scheduled" ? "false" : "true")]
-        return try read(LossyPage<Show>.self, try await get(["shows"], query).0).data
+            + (cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? [])
+        return try read(LossyPage<Show>.self, try await get(["shows"], query).0)
     }
 }

@@ -20,6 +20,7 @@ struct PracticeSource: SaleSource {
     private static let buyers = ["speedyjay", "dan_c", "mo.cars", "tinywheels", "northgarage", "kay22", "boxedonly", "rolling.thunder", "lena_collects", "pitlane7"]
     private static let cars = ["Orange street coupe 1:24", "Green import coupe 1:32", "Black muscle car 1:24", "Silver GT 1:24", "Blue rally hatch 1:32",
                                "White drift saloon 1:24, boxed with display stand", "Red roadster 1:32", "Yellow pickup 1:24"]
+    static func car(_ n: Int) -> String { cars[n % cars.count] }
     func sale(_ n: Int, at time: Date) -> SaleOrder {
         let sold = began.addingTimeInterval(Double(n) * every)
         let age = time.timeIntervalSince(sold)

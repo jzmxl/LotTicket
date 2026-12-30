@@ -9,6 +9,7 @@ struct TicketLine: Equatable {
     var text: String
     var style: Style
     var maxLines = 1
+    var left = false
 }
 
 struct TicketContent: Equatable {

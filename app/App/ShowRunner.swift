@@ -99,6 +99,8 @@ final class ShowRunner: ObservableObject {
         let since = includeEarlier ? clock.addingTimeInterval(-86_400) : clock
         change(false) {
             if let firstNumber { $0.setNext(firstNumber) }
+            let old = $0.lots
+            HistoryStore.shared.change { $0.setLots(old) }
             $0.start(ShowSession(showID: show?.id ?? "", title: show?.title ?? "", since: since, startedAt: Date()))
         }
         resume()
@@ -112,10 +114,16 @@ final class ShowRunner: ObservableObject {
         begin(PracticeSource(began: began))
     }
     func end() {
+        let ended = practice ? nil : journal.session
         poller?.cancel(); poller = nil; source = nil
         change(practice) { $0.end() }
         UIApplication.shared.isIdleTimerDisabled = false
         tick()
+        if let ended {
+            let history = HistoryStore.shared
+            history.change { $0.note(show: ended.showID, title: ended.title, starts: nil) }
+            Task { await history.sync() }
+        }
     }
     func leavePractice() {
         guard practice, !live, !busy else { return }
@@ -247,6 +255,39 @@ final class ShowRunner: ObservableObject {
         var t = TicketContent(sampleEntry, fields: AppSettings.shared.values.fields)
         t.banner = "TEST"
         return t
+    }
+
+    // MARK: History
+    /// Lot numbers of real sales, for the history.
+    var ticketed: [String: Int] { real.lots }
+    func printPast(_ sales: [Sale], title: String) {
+        guard !live, !practice else { return }
+        change(false) { $0.addPast(sales, showTitle: title) }
+        HistoryStore.shared.change { $0.setLots(self.ticketed) }
+        tick()
+    }
+    /// Prints slips one after another. Stops at the first one that won't print, and says how far it got.
+    func printSheets(_ sheets: [(id: String, content: TicketContent)], printed: (String) -> Void) async {
+        guard !live, !practice, !busy, worker == nil else { return }
+        busy = true
+        defer { busy = false }
+        for (i, sheet) in sheets.enumerated() {
+            let frames = X6Protocol.job(rows: TicketRenderer.rows(sheet.content), density: settings.values.density)
+            for attempt in 1...2 {
+                do {
+                    try await printer.send((attempt > 1 ? [X6Protocol.feed(60)] : []) + frames, pace: attempt == 1 ? .normal : .slow, label: "Slip \(i + 1), try \(attempt)")
+                    printed(sheet.id)
+                    break
+                } catch PrintFailure.uncertain {
+                    printed(sheet.id)
+                    notice = "The printer dropped out. Check slip \(i + 1) of \(sheets.count)."
+                    return
+                } catch {
+                    if attempt == 2 { notice = "Slip \(i + 1) of \(sheets.count) didn't print: \(error.localizedDescription)."; return }
+                    try? await printer.waitForPrinter(seconds: 15)
+                }
+            }
+        }
     }
 
     // MARK: Buttons

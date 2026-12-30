@@ -204,4 +204,84 @@ check(tries.entry("1")?.state == .printed && tries.entry("1")?.numberOnly == tru
 let from30 = #"{"next":22,"done":{"5":3},"session":{"showID":"S","title":"Mums Attic","since":820000000,"startedAt":820000000},"undatedBefore":[],"entries":[{"id":"1","manual":false,"number":14,"state":"failed","reason":"halfSent","buyer":"b","itemLooked":false,"total":{"amount":2,"currency":"GBP"},"soldAt":820000000,"attempts":0,"wantsCopy":false,"cancelledAfterPrint":false}]}"#
 let updated = try JSONDecoder().decode(Journal.self, from: Data(from30.utf8))
 check(updated.next == 22 && updated.entry("1")?.number == 14 && updated.session?.title == "Mums Attic", "3.0 list survives the update")
+// ---- History
+var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Europe/London")!
+let day0 = cal.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 21))!
+func past(_ n: Int, show: String? = "A", daysAgo: Double = 0, minutes: Double = 0, _ amount: Double = 10, buyer: String? = "dan", type: String = "auction", status: String = "completed", currency: String = "GBP") -> SaleOrder {
+    SaleOrder(id: String(n), showID: show, created: day0.addingTimeInterval(-daysAgo * 86_400 + minutes * 60), type: type, status: status, buyer: buyer, subtotal: Money(amount: amount, currency: currency))
+}
+var led = Ledger()
+led.note(show: "A", title: "Mums Attic", starts: nil)
+led.merge([past(1, minutes: -60, 10), past(2, minutes: -30, 4, buyer: "cla"), past(3, 6), past(4, 0, type: "giveaway"), past(5, 99, status: "cancelled"), past(6, 50, status: "pending"),
+           past(7, show: "B", daysAgo: 3, 20), past(8, show: nil, daysAgo: 2, 5, buyer: nil), past(9, show: "C", daysAgo: 9, 7, buyer: "eve"), past(10, show: "C", daysAgo: 20, 1, buyer: "eve")])
+let sums = led.showSummaries(calendar: cal)
+check(sums.map(\.title) == ["Mums Attic", "Shop orders", "Show on 27 December", "Show on 10 December"], "shows newest first, unnamed ones dated: \(sums.map(\.title))")
+let a = sums[0]
+check(a.sold.count == 3 && a.totals.money.text == "£20.00" && a.buyers == 2 && a.cancelled == 1 && a.giveaways == 1 && a.pending == 1, "giveaways, cancelled and unpaid aren't counted as money")
+check(a.withoutTickets.count == 3 && a.average?.text == "£6.67" && a.topBuyer?.name == "@dan", "missed tickets, average, top buyer")
+led.setLots(["1": 15, "3": 16, "4": 17]); led.costs["A"] = Costs(stock: 5, postage: nil, fees: 2.5, other: nil)
+let a2 = led.showSummaries(calendar: cal)[0]
+check(a2.profit?.text == "£12.50" && a2.withoutTickets.map(\.id) == ["2"], "profit and partial tickets")
+let dan = a2.parcels.first { $0.buyer == "dan" }!
+check(a2.parcels.count == 2 && dan.lots == [15, 16, 17] && dan.total?.text == "£16.00", "one parcel per buyer, giveaway included, cancelled left out")
+led.setPacked(dan, true); check(led.isPacked(dan), "packed")
+led.merge([past(11, 3)])
+check(!led.isPacked(led.showSummaries(calendar: cal)[0].parcels.first { $0.buyer == "dan" }!), "a late extra order un-ticks the parcel")
+led.merge([past(1, minutes: -60, 10, status: "cancelled")])
+check(led.sales["1"]?.lot == 15 && led.sales["1"]?.status == "cancelled", "updates keep the lot number")
+let slip = TicketContent.slip(dan, show: a2, timeZone: cal.timeZone)
+check(slip.number.isEmpty && slip.lines[0].text == "@dan" && slip.lines[1].text == "Lots 15, 16, 17" && slip.lines.contains { $0.text.contains("(giveaway)") }, "packing slip")
+check(TicketContent.summary(a2, timeZone: cal.timeZone).lines.contains { $0.text == "Profit: £12.50" }, "summary slip")
+check(led.search("@CLA").map(\.id) == ["2"] && led.search("lot 16").map(\.id) == ["3"] && led.search(" ").isEmpty, "search")
+led.setItem("2", ItemSummary([OrderItem(title: "Car, \"boxed\"", quantity: 1, price: nil)]))
+let csv = CSV.text(led.showSummaries(calendar: cal), timeZone: cal.timeZone)
+check(csv.contains("Mums Attic,2026-12-30,20:30,,cla,\"Car, \"\"boxed\"\"\",1,4.00,GBP,Auction,Completed,2") && CSV.cell("=1+1") == "'=1+1", "spreadsheet")
+check(try JSONDecoder().decode(Ledger.self, from: JSONEncoder().encode(led)) == led, "history saves and loads")
+check((try? JSONDecoder().decode(Ledger.self, from: Data(#"{"sales":{}}"#.utf8))) != nil, "older history files load")
+
+// ---- Statistics
+var st = Ledger()
+st.merge([past(1, minutes: -60, 10), past(2, minutes: -30, 4, buyer: "cla"), past(3, 6), past(7, show: "B", daysAgo: 3, 20), past(9, show: "C", daysAgo: 9, 7, buyer: "eve"), past(10, show: "D", daysAgo: 40, 1, buyer: "eve"), past(12, 99, status: "cancelled")])
+let week = Stats(st, .week, now: day0, calendar: cal)
+check(week.count == 4 && week.totals.money.text == "£40.00" && week.average?.text == "£10.00" && week.cancelled == 1, "week totals")
+check(week.change?.amount == 33 && week.bars.count == 7 && week.bars.last?.amount == 20, "change on the week before, a bar for every day")
+check(week.perHour == 2 && week.buyers == 2 && week.repeatShare == 0.5, "pace and repeat buyers")
+check(week.bestHour == 21 && week.bestShow == "Show on 30 December" || week.bestShow == "Show on 27 December", "best hour and show")
+check(Stats(st, .month, now: day0, calendar: cal).change == nil && Stats(st, .all, now: day0, calendar: cal).bars.count == 2, "no comparison without enough history, months for all time")
+check(Stats(Ledger(), .all, now: day0, calendar: cal).average == nil, "empty history")
+var two = Ledger(); two.merge([past(1), past(2), past(3, 500, currency: "USD")])
+check(Totals(Array(two.sales.values)).money.text == "£20.00" && Totals(Array(two.sales.values)).mixed, "currencies are never added together")
+
+// ---- Reading history
+let hist = (1...230).map { past($0, minutes: Double($0)) }
+var reads = 0
+func histPage(_ cursor: String?) async throws -> OrderPage {
+    reads += 1
+    let top = cursor.flatMap(Int.init) ?? hist.count, low = max(1, top - 49)
+    return OrderPage(data: stride(from: top, through: low, by: -1).map { hist[$0 - 1] }, nextCursor: low > 1 ? String(low - 1) : nil)
+}
+struct Lost: Error {}
+var imp = Ledger(), pagesLeft = 2
+do { try await HistorySync.importAll(from: nil, fetch: { c in if pagesLeft == 0 { throw Lost() }; pagesLeft -= 1; return try await histPage(c) }, keep: { p in imp.merge(p.data); imp.importCursor = p.nextCursor }) } catch {}
+check(imp.sales.count == 100 && imp.importCursor == "130", "import keeps its place when the connection drops")
+try await HistorySync.importAll(from: imp.importCursor, fetch: histPage, keep: { p in imp.merge(p.data); imp.importCursor = p.nextCursor; imp.imported = p.nextCursor == nil })
+check(imp.sales.count == 230 && imp.imported, "import finishes later with nothing missing")
+var missed = Ledger(); missed.merge(Array(hist.prefix(100)))
+let caught = try await HistorySync.newest(known: { missed.sales[$0] != nil }, deepSince: nil, fetch: histPage)
+missed.merge(caught); check(missed.sales.count == 230, "a missed show is filled in")
+reads = 0; _ = try await HistorySync.newest(known: { missed.sales[$0] != nil }, deepSince: nil, fetch: histPage); check(reads == 1, "nothing new costs one request")
+reads = 0; _ = try await HistorySync.newest(known: { missed.sales[$0] != nil }, deepSince: day0.addingTimeInterval(120 * 60), fetch: histPage); check(reads == 3, "a deep read goes back far enough")
+
+// ---- Tickets for a missed show
+var mj = Journal(); mj.setNext(48)
+let missedShow = [past(1), past(2, type: "giveaway"), past(3, status: "cancelled"), past(4)]
+var ml = Ledger(); ml.merge(missedShow)
+let list = ml.showSummaries(calendar: cal)[0].withoutTickets
+mj.addPast(list, showTitle: "Sunday"); mj.addPast(list, showTitle: "Sunday")
+check(mj.entries.map(\.number) == [48, 49] && mj.next == 50, "missed show gets the next numbers, once")
+mj.begin("1"); mj.finish("1", .sent)
+mj.start(ShowSession(showID: "Z", title: "", since: t0, startedAt: t0))
+check(mj.entries.map(\.id) == ["4"] && mj.upNext?.number == 49 && mj.lots == ["1": 48, "4": 49], "starting a show keeps tickets still to print")
+mj.addPast(list, showTitle: "Sunday"); check(mj.next == 50, "never tickets a sale twice")
+let demo = Ledger.sample(now: day0); check(demo.sales.count == 140 && demo.showSummaries(calendar: cal).count == 4, "sample history")
 print("All \(checks) checks passed.")

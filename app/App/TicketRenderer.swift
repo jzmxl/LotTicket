@@ -20,7 +20,8 @@ enum TicketRenderer {
             y += 54
         }
 
-        // The lot number: as large as fits.
+        // The lot number: as large as fits. Packing slips and summaries don't have one.
+        if !ticket.number.isEmpty {
         var font = UIFont.monospacedDigitSystemFont(ofSize: 236, weight: .black)
         let natural = (ticket.number as NSString).size(withAttributes: [.font: font]).width
         if natural > inner { font = .monospacedDigitSystemFont(ofSize: 236 * inner / natural, weight: .black) }
@@ -28,10 +29,11 @@ enum TicketRenderer {
         let numberTop = y, numberWidth = number.size().width
         draws.append { _ in number.draw(at: CGPoint(x: (CGFloat(width) - numberWidth) / 2, y: numberTop + font.capHeight - font.ascender)) }
         y += font.capHeight + 20
+        }
 
         for line in ticket.lines {
             let paragraph = NSMutableParagraphStyle()
-            paragraph.alignment = .center
+            paragraph.alignment = line.left ? .left : .center
             var size: CGFloat, weight: UIFont.Weight
             switch line.style {
             case .strong: size = 42; weight = .bold

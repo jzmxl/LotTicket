@@ -47,6 +47,27 @@ struct LastCheck: View {
     }
 }
 
+/// Marks a buyer who has bought in an earlier show.
+struct BackAgain: View {
+    @EnvironmentObject var runner: ShowRunner
+    @EnvironmentObject var history: HistoryStore
+    var entry: Entry
+    var body: some View {
+        let n = shown ? history.boughtBefore(entry.buyer, notIn: runner.journal.session?.showID ?? "") : 0
+        if n > 0 {
+            Text("\(n) before").font(.caption2.weight(.bold)).lineLimit(1).fixedSize().padding(.horizontal, 6).padding(.vertical, 2)
+                .overlay(Capsule().stroke(lineWidth: 1)).accessibilityLabel("Bought \(n) times before")
+        }
+    }
+    private var shown: Bool {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return !runner.practice     // practice buyers are made up
+        #endif
+    }
+}
+
 extension Entry {
     var headline: String {
         if let buyer, !buyer.isEmpty { return "@" + buyer }
@@ -162,7 +183,7 @@ struct DeskView: View {
         HStack(spacing: 12) {
             Text(e.numberText).font(.title2.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(width: 58, alignment: .leading).foregroundStyle(e.quietRow ? theme.quiet : theme.text)
             VStack(alignment: .leading, spacing: 2) {
-                Text(e.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 6) { Text(e.headline).font(.subheadline.weight(.semibold)).lineLimit(1); BackAgain(entry: e) }
                 if e.state == .printed, !e.cancelledAfterPrint, !e.wantsCopy, e.numberOnly != true { if let t = e.item?.title { Text(t).font(.footnote).foregroundStyle(theme.quiet).lineLimit(1) } }
                 else { Text(e.statusText).font(.footnote).foregroundStyle(e.needsYou || e.cancelledAfterPrint || e.numberOnly == true || e.quietRow ? theme.warn : theme.accent).lineLimit(2) }
             }
@@ -210,13 +231,14 @@ struct RollView: View {
             if large {
                 Text(e.numberText).font(.system(size: 108, weight: .black)).monospacedDigit().minimumScaleFactor(0.4).lineLimit(1)
                 Text(e.headline).font(.title3.weight(.bold)).lineLimit(1)
+                BackAgain(entry: e)
                 if let t = e.item?.title { Text(t).font(.subheadline).lineLimit(2).multilineTextAlignment(.center) }
                 if let p = e.price { Text(p.text).font(.title3.weight(.bold)) }
             } else {
                 HStack {
                     Text(e.numberText).font(.title.weight(.black)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(width: 74, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(e.headline).font(.subheadline.weight(.bold)).lineLimit(1)
+                        HStack(spacing: 6) { Text(e.headline).font(.subheadline.weight(.bold)).lineLimit(1); BackAgain(entry: e) }
                         if let t = e.item?.title { Text(t).font(.footnote).lineLimit(1) }
                     }
                     Spacer(minLength: 4)
@@ -262,6 +284,7 @@ struct BoardView: View {
                             Text(e.printedAt != nil ? "Last printed" : e.number == nil ? e.statusText : "Next to print").font(.title3.weight(.semibold)).foregroundStyle(theme.quiet)
                             Text(e.numberText).font(.system(size: min(box.size.width * 0.62, box.size.height * 0.42), weight: .black)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.2)
                             Text(e.headline).font(.title.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
+                            BackAgain(entry: e)
                             if let t = e.item?.title { Text(t).font(.title3).lineLimit(2).multilineTextAlignment(.center) }
                             if let p = e.price { Text(p.text).font(.title2.weight(.bold)) }
                         }.padding(.horizontal, 18)
@@ -275,7 +298,7 @@ struct BoardView: View {
                             HStack {
                                 Text(e.numberText).font(.title3.weight(.heavy)).monospacedDigit().frame(width: 64, alignment: .leading).lineLimit(1).minimumScaleFactor(0.5)
                                 VStack(alignment: .leading) {
-                                    Text(e.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    HStack(spacing: 6) { Text(e.headline).font(.subheadline.weight(.semibold)).lineLimit(1); BackAgain(entry: e) }
                                     if e.state != .printed || e.cancelledAfterPrint || e.numberOnly == true { Text(e.statusText).font(.footnote).foregroundStyle(theme.warn).lineLimit(1) }
                                 }
                                 Spacer()
