@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel   # the arm64 Macs are often full
     timeout-minutes: 30
     defaults:
       run:
@@ -39,7 +39,7 @@ jobs:
           retention-days: 30
 
   pictures:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 40
     defaults:
       run:
