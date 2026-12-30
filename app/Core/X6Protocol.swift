@@ -64,26 +64,22 @@ enum X6Protocol {
     static let askState = frame(0xa3, [0])
 }
 
-/// AE02 may split or combine notifications. Keep partial frames until complete.
+/// AE02 may split or combine messages. Looks for each "full" or "ready" message wherever it starts,
+/// so a damaged or unknown message can't swallow the one after it.
 struct StatusParser {
     private var bytes: [UInt8] = []
     mutating func consume(_ data: Data) -> [Bool] {
         bytes += data
         var result: [Bool] = []
-        while bytes.count >= 8 {
-            if bytes[0] != 0x51 || bytes[1] != 0x78 { bytes.removeFirst(); continue }
-            let length = Int(bytes[4]) | (Int(bytes[5]) << 8)
-            if length > 1024 { bytes.removeFirst(); continue }
-            let count = length + 8
-            guard bytes.count >= count else { break }
-            let payload = Array(bytes[6..<(6 + length)])
-            if bytes[count - 1] == 0xff && X6Protocol.crc(payload) == bytes[count - 2]
-                && bytes[2] == 0xae && bytes[3] == 1 && length == 1 {
-                if payload[0] == 0x10 { result.append(true) }
-                if payload[0] == 0 { result.append(false) }
-            }
-            bytes.removeFirst(count)
+        var i = 0
+        while i + 9 <= bytes.count {
+            let m = Array(bytes[i..<i + 9])
+            if m[0] == 0x51, m[1] == 0x78, m[2] == 0xae, m[3] == 1, m[4] == 1, m[5] == 0, m[8] == 0xff,
+               m[6] == 0x10 || m[6] == 0, X6Protocol.crc([m[6]]) == m[7] {
+                result.append(m[6] == 0x10); i += 9
+            } else { i += 1 }
         }
+        bytes.removeFirst(i)
         return result
     }
 }

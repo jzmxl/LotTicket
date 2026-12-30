@@ -149,4 +149,59 @@ h.problems = 1; check(Health.judge(h).level == .attention, "attention")
 h.failedChecks = 3; check(Health.judge(h).title == "Can't reach Whatnot", "network")
 h.printerReady = false; h.secondsWithoutPrinter = 9; h.queued = 2; check(Health.judge(h).title == "Printer lost" && Health.judge(h).detail.contains("2 tickets are"), "printer")
 h.tokenRejected = true; check(Health.judge(h).title == "Whatnot stopped", "token")
+
+// ---- Tickets cut short in the live show on 30 December 2026
+// A "ready" message must survive a damaged or unknown message arriving just before it.
+let readyFrame = Data([0x51,0x78,0xae,1,1,0,0,0,0xff]), fullFrame = Data([0x51,0x78,0xae,1,1,0,0x10,0x70,0xff])
+var broken = StatusParser()
+check(broken.consume(fullFrame.prefix(7) + readyFrame) == [false], "ready after a cut-off message")
+var unknown = StatusParser()
+check(unknown.consume(Data([0x51,0x78,0xa3,1,0x40,0,1,2]) + readyFrame) == [false], "ready after an unknown long message")
+
+/// A pretend X6h: a small buffer that empties at printing speed, and faults to order.
+@MainActor final class FakePrinter: PrinterLink {
+    var clock = 0.0, linkID = 1, isUp = true, isFull = false, canWrite = true
+    var buffer = 0.0, rows = 0, overflow = 0, fulls = 0
+    var loseReady = false, dropAt: Int?, sleepJumpAt: Int?, stuck = false
+    let capacity = 120.0, speed = 45.0
+    func now() -> Double { clock }
+    func sleep(_ s: Double) async { advance(s); if sleepJumpAt == rows { sleepJumpAt = nil; advance(90) } }
+    private func advance(_ s: Double) {
+        clock += s
+        if !stuck { buffer = max(0, buffer - speed * s) }
+        if isFull, buffer < 40, !loseReady { isFull = false }
+    }
+    func assumeReady() { isFull = false }
+    func write(_ chunk: Data) async throws {
+        if dropAt == rows { linkID += 1; isUp = false; return }
+        if buffer >= capacity + 60 { overflow += 1 } else { buffer += 1; rows += 1 }
+        if buffer > capacity, !isFull { isFull = true; fulls += 1 }
+    }
+}
+let long = X6Protocol.job(rows: [[UInt8]](repeating: [UInt8](repeating: 0xff, count: 48), count: 480), density: 3)
+var fake = FakePrinter()
+var sent = try await Transmitter.send(long, to: fake, chunk: 182, pace: .normal)
+check(fake.rows == long.count && fake.overflow == 0, "long ticket fits a small buffer")
+fake = FakePrinter(); fake.loseReady = true
+sent = try await Transmitter.send(long, to: fake, chunk: 182, pace: .fast)
+check(fake.rows == long.count && fake.overflow == 0 && sent.missedReady > 0, "a lost ready message no longer cuts the ticket")
+fake = FakePrinter(); fake.sleepJumpAt = 200
+sent = try await Transmitter.send(long, to: fake, chunk: 182, pace: .fast)
+check(fake.rows == long.count, "the app being paused by iOS no longer cuts the ticket")
+fake = FakePrinter(); fake.dropAt = 100
+do { _ = try await Transmitter.send(long, to: fake, chunk: 182, pace: .normal); check(false, "a drop must fail") }
+catch let stop as SendStopped { check(stop.sent == 100 && stop.why == .dropped, "a real drop is reported with the row") }
+fake = FakePrinter(); fake.stuck = true
+do { _ = try await Transmitter.send(long, to: fake, chunk: 182, pace: .normal); check(false, "a jam must fail") }
+catch let stop as SendStopped { check(stop.why == .stayedBusy && fake.clock < 60, "a jammed printer gives up in under a minute") }
+
+// Last try falls back to the number alone, and an update mid-show keeps the 3.0 list.
+var tries = live(); tries.ingest([order(1)], rules: r)
+tries.begin("1"); tries.finish("1", .partial); tries.begin("1"); tries.finish("1", .partial); tries.begin("1")
+check(tries.entry("1")?.lastTry == true, "third try is the last")
+tries.finish("1", .sent, numberOnly: true)
+check(tries.entry("1")?.state == .printed && tries.entry("1")?.numberOnly == true, "number-only ticket is recorded")
+let from30 = #"{"next":22,"done":{"5":3},"session":{"showID":"S","title":"Mums Attic","since":820000000,"startedAt":820000000},"undatedBefore":[],"entries":[{"id":"1","manual":false,"number":14,"state":"failed","reason":"halfSent","buyer":"b","itemLooked":false,"total":{"amount":2,"currency":"GBP"},"soldAt":820000000,"attempts":0,"wantsCopy":false,"cancelledAfterPrint":false}]}"#
+let updated = try JSONDecoder().decode(Journal.self, from: Data(from30.utf8))
+check(updated.next == 22 && updated.entry("1")?.number == 14 && updated.session?.title == "Mums Attic", "3.0 list survives the update")
 print("All \(checks) checks passed.")

@@ -58,7 +58,7 @@ extension Entry {
         case .waiting, .skipped, .check, .failed: return reason?.text ?? "Waiting"
         case .queued: return "In the queue"
         case .printing: return "Printing"
-        case .printed: return cancelledAfterPrint ? "Cancelled after printing" : "Printed"
+        case .printed: return cancelledAfterPrint ? "Cancelled after printing" : numberOnly == true ? "Printed the number only" : "Printed"
         }
     }
     var numberText: String { number.map(String.init) ?? "–" }
@@ -163,8 +163,8 @@ struct DeskView: View {
             Text(e.numberText).font(.title2.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).frame(width: 58, alignment: .leading).foregroundStyle(e.quietRow ? theme.quiet : theme.text)
             VStack(alignment: .leading, spacing: 2) {
                 Text(e.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if e.state == .printed, !e.cancelledAfterPrint, !e.wantsCopy { if let t = e.item?.title { Text(t).font(.footnote).foregroundStyle(theme.quiet).lineLimit(1) } }
-                else { Text(e.statusText).font(.footnote).foregroundStyle(e.needsYou || e.cancelledAfterPrint || e.quietRow ? theme.warn : theme.accent).lineLimit(2) }
+                if e.state == .printed, !e.cancelledAfterPrint, !e.wantsCopy, e.numberOnly != true { if let t = e.item?.title { Text(t).font(.footnote).foregroundStyle(theme.quiet).lineLimit(1) } }
+                else { Text(e.statusText).font(.footnote).foregroundStyle(e.needsYou || e.cancelledAfterPrint || e.numberOnly == true || e.quietRow ? theme.warn : theme.accent).lineLimit(2) }
             }
             Spacer(minLength: 6)
             if let p = e.price { Text(p.text).font(.subheadline).monospacedDigit().foregroundStyle(theme.quiet) }
@@ -223,7 +223,7 @@ struct RollView: View {
                     if let p = e.price { Text(p.text).font(.subheadline.weight(.bold)).monospacedDigit() }
                 }
             }
-            if e.state != .printed || e.cancelledAfterPrint || e.wantsCopy {
+            if e.state != .printed || e.cancelledAfterPrint || e.wantsCopy || e.numberOnly == true {
                 Text(e.statusText).font(.footnote.weight(.semibold)).foregroundStyle(theme.warn).frame(maxWidth: .infinity, alignment: large ? .center : .leading)
             }
         }
@@ -276,7 +276,7 @@ struct BoardView: View {
                                 Text(e.numberText).font(.title3.weight(.heavy)).monospacedDigit().frame(width: 64, alignment: .leading).lineLimit(1).minimumScaleFactor(0.5)
                                 VStack(alignment: .leading) {
                                     Text(e.headline).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    if e.state != .printed || e.cancelledAfterPrint { Text(e.statusText).font(.footnote).foregroundStyle(theme.warn).lineLimit(1) }
+                                    if e.state != .printed || e.cancelledAfterPrint || e.numberOnly == true { Text(e.statusText).font(.footnote).foregroundStyle(theme.warn).lineLimit(1) }
                                 }
                                 Spacer()
                                 if let p = e.price { Text(p.text).font(.subheadline).monospacedDigit() }

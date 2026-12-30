@@ -172,6 +172,18 @@ struct CheckSheet: View {
     }
 }
 
+// MARK: Printer log
+
+struct LogView: View {
+    @ObservedObject private var log = PrintLog.shared
+    var body: some View {
+        List(Array(log.lines.enumerated().reversed()), id: \.offset) { Text($0.element).font(.footnote).monospacedDigit() }
+            .overlay { if log.lines.isEmpty { Text("Nothing printed yet").foregroundStyle(.secondary) } }
+            .navigationTitle("Printer log").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ShareLink(item: log.text).disabled(log.lines.isEmpty) }
+    }
+}
+
 // MARK: Settings
 
 struct SettingsSheet: View {
@@ -235,6 +247,7 @@ struct SettingsSheet: View {
                     Stepper("Darkness \(settings.values.density) of 7", value: $settings.values.density, in: 1...7)
                     Button("Print a test ticket") { Task { await runner.testPrint() } }.disabled(!printer.connected || runner.busy)
                     Button("Feed paper") { Task { await runner.feed() } }.disabled(!printer.connected || runner.busy)
+                    NavigationLink("Printer log") { LogView() }
                     Toggle("Try to keep the printer awake", isOn: $settings.values.nudge)
                 } header: { Text("Printer") } footer: { Text("Turn on keep awake only if your printer switches itself off between sales. It's untested on the X6h, so try it before a real show.") }
                 Section { Toggle("Sound when something stops", isOn: $settings.values.sound) } footer: { Text("Your viewers may hear it if this device is near your microphone.") }

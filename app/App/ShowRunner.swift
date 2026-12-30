@@ -140,6 +140,7 @@ final class ShowRunner: ObservableObject {
     func setForeground(_ value: Bool) {
         guard foreground != value else { return }
         foreground = value
+        if live { PrintLog.shared.add(value ? "App back on screen" : "App left the screen") }
         if value { liveSince = Date(); if live { UIApplication.shared.isIdleTimerDisabled = true }; tick() }
     }
 
@@ -202,16 +203,22 @@ final class ShowRunner: ObservableObject {
         guard let entry = journal.upNext, entry.id == waiting.id else { return }
         change(practice) { $0.begin(entry.id) }
         var outcome = Journal.Outcome.sent
+        var numberOnly = false
         if practice, savePaper {
             try? await Task.sleep(nanoseconds: 700_000_000)
         } else {
             do {
-                let ticket = TicketContent(entry, fields: settings.values.fields, practice: practice)
-                try await printer.send(X6Protocol.job(rows: TicketRenderer.rows(ticket), density: settings.values.density))
+                // Second try goes slower. The last try is the lot number alone, because any ticket beats none.
+                let attempt = journal.entry(entry.id)?.attempts ?? 1
+                numberOnly = attempt >= Journal.maxAttempts
+                let ticket = numberOnly ? TicketContent(number: entry.number ?? 0) : TicketContent(entry, fields: settings.values.fields, practice: practice)
+                var frames = X6Protocol.job(rows: TicketRenderer.rows(ticket), density: settings.values.density)
+                if attempt > 1 { frames.insert(X6Protocol.feed(60), at: 0) }   // keeps a cut-off ticket apart from the new one
+                try await printer.send(frames, pace: attempt == 1 ? .normal : .slow, label: "Ticket \(ticket.number), try \(attempt)")
             } catch PrintFailure.uncertain { outcome = .uncertain }
             catch { outcome = .partial }
         }
-        change(practice) { $0.finish(entry.id, outcome) }
+        change(practice) { $0.finish(entry.id, outcome, numberOnly: numberOnly) }
         tick()
         if outcome == .partial { try? await Task.sleep(nanoseconds: 1_500_000_000) }
     }
@@ -220,7 +227,7 @@ final class ShowRunner: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            try await printer.send(X6Protocol.job(rows: TicketRenderer.rows(Self.sample), density: settings.values.density))
+            try await printer.send(X6Protocol.job(rows: TicketRenderer.rows(Self.sample), density: settings.values.density), label: "Test ticket")
             testPrinted = true
         } catch { notice = error.localizedDescription }
     }
@@ -228,7 +235,7 @@ final class ShowRunner: ObservableObject {
         guard !busy, worker == nil else { return }
         busy = true
         defer { busy = false }
-        do { try await printer.send([X6Protocol.feed(100)]) } catch { notice = error.localizedDescription }
+        do { try await printer.send([X6Protocol.feed(100)], label: "Feed") } catch { notice = error.localizedDescription }
     }
     static var sampleEntry: Entry {
         var e = Entry(id: "1234567890", number: 88, state: .printed, total: Money(amount: 18, currency: "GBP"), type: "auction", showTitle: "Your show", soldAt: Date())

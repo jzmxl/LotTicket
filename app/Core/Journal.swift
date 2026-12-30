@@ -18,6 +18,8 @@ struct Entry: Codable, Identifiable, Equatable {
     var attempts = 0
     var wantsCopy = false
     var cancelledAfterPrint = false
+    var numberOnly: Bool?        // optional, so lists saved by 3.0 still load
+    var lastTry: Bool { attempts >= Journal.maxAttempts }
     var needsYou: Bool { state == .check || state == .failed }
     var price: Money? { total ?? item?.price }
 }
@@ -130,11 +132,12 @@ struct Journal: Codable {
         if !entries[i].wantsCopy { entries[i].state = .printing }
     }
     enum Outcome { case sent, partial, uncertain }
-    mutating func finish(_ id: String, _ outcome: Outcome, at time: Date = Date()) {
+    mutating func finish(_ id: String, _ outcome: Outcome, numberOnly: Bool = false, at time: Date = Date()) {
         guard let i = index(id) else { return }
         let copy = entries[i].wantsCopy
         switch outcome {
         case .sent:
+            entries[i].numberOnly = numberOnly
             entries[i].state = .printed; entries[i].reason = nil
             entries[i].printedAt = time; entries[i].wantsCopy = false; entries[i].attempts = 0
         case .uncertain:

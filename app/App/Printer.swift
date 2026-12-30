@@ -1,6 +1,7 @@
 import Foundation
 import CoreBluetooth
 import Combine
+import UIKit
 
 enum PrintFailure: LocalizedError {
     case message(String)
@@ -102,14 +103,6 @@ final class Printer: NSObject, ObservableObject {
     }
 
     // MARK: Sending
-    private func waitUntil(_ seconds: Double, _ current: Int, _ ready: @escaping () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !ready() {
-            guard link == current else { throw PrintFailure.partial("Printer dropped out") }
-            guard Date() < deadline else { throw PrintFailure.partial("Printer stopped responding") }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-    }
     func waitForPrinter(seconds: Double) async throws {
         let deadline = Date().addingTimeInterval(seconds)
         while !connected {
@@ -117,54 +110,68 @@ final class Printer: NSObject, ObservableObject {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
     }
-    func send(_ frames: [Data]) async throws {
+    func send(_ frames: [Data], pace: Transmitter.Pace = .normal, label: String) async throws {
         guard !sending else { throw PrintFailure.message("The printer is busy") }
         guard connected, let p = peripheral, let c = writeCharacteristic else { throw PrintFailure.partial("Printer not connected") }
         sending = true
-        defer { sending = false; lastTraffic = Date() }
+        // Asks iOS for time to finish this ticket if another app is opened.
+        var background = UIBackgroundTaskIdentifier.invalid
+        func endBackground() {
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
+        }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Printing") { endBackground() }
+        defer { sending = false; lastTraffic = Date(); endBackground() }
         let current = link
+        let size = p.maximumWriteValueLength(for: writeType(c))
+        guard size > 0 else { throw PrintFailure.partial("Bluetooth isn't ready") }
+        let began = Date()
         do {
-            try await transmit(frames, p, c, current)
-        } catch {
+            let r = try await Transmitter.send(frames, to: self, chunk: size, pace: pace)
+            PrintLog.shared.add("\(label): sent \(r.total) rows in \(Int(-began.timeIntervalSinceNow))s\(detail(r))")
+        } catch let stop as SendStopped {
+            PrintLog.shared.add("\(label): stopped at row \(stop.sent) of \(stop.report.total), \(stop.why.rawValue)\(detail(stop.report))")
             // A half-sent ticket can leave the printer confused. A fresh connection clears it.
             if link == current, p.state == .connected { central.cancelPeripheralConnection(p) }
-            throw error
+            throw PrintFailure.partial(stop.why.rawValue)
         }
         // The X6h never confirms that paper came out. Give the last rows time to print.
         try? await Task.sleep(nanoseconds: 900_000_000)
-        guard link == current else { throw PrintFailure.uncertain("Printer dropped out at the end") }
-    }
-    private func transmit(_ frames: [Data], _ p: CBPeripheral, _ c: CBCharacteristic, _ current: Int) async throws {
-        let type: CBCharacteristicWriteType = c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
-        let size = p.maximumWriteValueLength(for: type)
-        guard size > 0 else { throw PrintFailure.partial("Bluetooth isn't ready") }
-        for frame in frames {
-            try await waitUntil(15, current) { !self.paused }
-            var offset = 0
-            while offset < frame.count {
-                guard link == current, p.state == .connected else { throw PrintFailure.partial("Printer dropped out") }
-                let end = min(offset + size, frame.count)
-                let chunk = frame.subdata(in: offset..<end)
-                if type == .withoutResponse {
-                    try await waitUntil(8, current) { p.canSendWriteWithoutResponse }
-                    p.writeValue(chunk, for: c, type: type)
-                } else {
-                    writeError = nil; writeAwaiting = true
-                    p.writeValue(chunk, for: c, type: type)
-                    try await waitUntil(8, current) { !self.writeAwaiting }
-                    if let writeError { throw PrintFailure.partial(writeError.localizedDescription) }
-                }
-                offset = end
-                try? await Task.sleep(nanoseconds: 12_000_000)
-            }
+        guard link == current else {
+            PrintLog.shared.add("\(label): disconnected just after the last row")
+            throw PrintFailure.uncertain("Printer dropped out at the end")
         }
-        try await waitUntil(15, current) { !self.paused }
     }
+    private func detail(_ r: SendReport) -> String {
+        r.fulls == 0 ? "" : " (printer full \(r.fulls) times, longest wait \(String(format: "%.1f", r.longestWait))s, ready missed \(r.missedReady))"
+    }
+    private func writeType(_ c: CBCharacteristic) -> CBCharacteristicWriteType { c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse }
     /// Optional: a tiny message now and then, in case the printer switches off when it's quiet.
     func nudge() {
         guard connected, !sending, !paused, Date().timeIntervalSince(lastTraffic) > 30, let p = peripheral, let c = writeCharacteristic else { return }
         lastTraffic = Date()
         p.writeValue(X6Protocol.askState, for: c, type: c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse)
+    }
+}
+
+extension Printer: PrinterLink {
+    var linkID: Int { link }
+    var isUp: Bool { connected && peripheral?.state == .connected }
+    var isFull: Bool { paused }
+    var canWrite: Bool {
+        guard let p = peripheral, let c = writeCharacteristic else { return false }
+        return writeType(c) == .withResponse || p.canSendWriteWithoutResponse
+    }
+    func assumeReady() { paused = false; parser = StatusParser() }
+    func now() -> Double { ProcessInfo.processInfo.systemUptime }
+    func sleep(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+    func write(_ chunk: Data) async throws {
+        guard let p = peripheral, let c = writeCharacteristic else { throw PrintFailure.partial("Printer not connected") }
+        guard writeType(c) == .withResponse else { p.writeValue(chunk, for: c, type: .withoutResponse); return }
+        let current = link
+        writeError = nil; writeAwaiting = true
+        p.writeValue(chunk, for: c, type: .withResponse)
+        for _ in 0..<500 where writeAwaiting && link == current { await sleep(0.02) }
+        if writeAwaiting || writeError != nil { throw PrintFailure.partial("No reply from the printer") }
     }
 }
 
@@ -202,6 +209,7 @@ extension Printer: CBCentralManagerDelegate, CBPeripheralDelegate {
     }
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         guard peripheral === p else { return }
+        PrintLog.shared.add("Disconnected\(error.map { ": " + $0.localizedDescription } ?? " by the app")")
         dropLink()
         reconnect(p, after: 0.5)
     }
@@ -228,6 +236,7 @@ extension Printer: CBCentralManagerDelegate, CBPeripheralDelegate {
         lostSince = nil
         lastTraffic = Date()
         connected = true
+        PrintLog.shared.add("Connected")
         status = "\(p.name ?? "X6h") ready"
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
