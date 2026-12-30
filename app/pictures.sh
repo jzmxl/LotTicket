@@ -10,11 +10,14 @@ shoot() { # device name wait args...
 }
 PHONE=$(pick 'iPhone 1[67] Pro \('); PAD=$(pick 'iPad (Pro|Air) 11')
 for d in $PHONE $PAD; do xcrun simctl boot "$d"; xcrun simctl bootstatus "$d" -b >/dev/null; xcrun simctl install "$d" "$APP"; xcrun simctl privacy "$d" grant bluetooth-peripheral com.jzmx.lotticket 2>/dev/null; done
+# Pass names after the output folder to take only those.
+shift 2; ONLY=" $* "
+want() { [ "$ONLY" = "  " ] || [[ "$ONLY" == *" $1 "* ]]; }
 for look in desk roll board; do
-  shoot "$PHONE" "$look-idle" 6 -LTLook $look
-  shoot "$PHONE" "$look-practice" 13 -LTLook $look -LTDemo practice
-  shoot "$PHONE" "$look-trouble" 12 -LTLook $look -LTDemo trouble
-  shoot "$PAD" "pad-$look" 13 -LTLook $look -LTDemo practice
+  want "$look-idle" && shoot "$PHONE" "$look-idle" 6 -LTLook $look
+  want "$look-practice" && shoot "$PHONE" "$look-practice" 13 -LTLook $look -LTDemo practice
+  want "$look-trouble" && shoot "$PHONE" "$look-trouble" 12 -LTLook $look -LTDemo trouble
+  want "pad-$look" && shoot "$PAD" "pad-$look" 13 -LTLook $look -LTDemo practice
 done
-for s in start settings check; do shoot "$PHONE" "sheet-$s" 7 -LTLook desk -LTDemo $s; done
-shoot "$PHONE" sheet-sale 10 -LTLook desk -LTDemo sale
+for s in start settings check sale; do want "sheet-$s" && shoot "$PHONE" "sheet-$s" 11 -LTLook desk -LTDemo $s; done
+exit 0

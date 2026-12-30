@@ -2,6 +2,10 @@ name: Build Lot Ticket IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      screens:
+        description: Pictures to take, by name
+        default: ""
   push:
     branches: [main, v3]
     paths: ["app/**", ".github/workflows/build-ios.yml"]
@@ -51,7 +55,7 @@ jobs:
           set -o pipefail
           xcodebuild -project LotTicket.xcodeproj -scheme LotTicket -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | grep -E 'error|BUILD'
-      - run: bash pictures.sh simbuild/Build/Products/Debug-iphonesimulator/LotTicket.app shots
+      - run: bash pictures.sh simbuild/Build/Products/Debug-iphonesimulator/LotTicket.app shots ${{ inputs.screens || 'roll-practice board-trouble board-practice sheet-sale' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

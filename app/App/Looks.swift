@@ -187,8 +187,9 @@ struct RollView: View {
                 if runner.journal.entries.isEmpty { EmptyList(theme: theme, open: open).frame(maxWidth: .infinity).padding(.top, 20) }
                 LazyVStack(spacing: 0) {
                     let list = runner.journal.newestFirst
+                    let top = list.first { $0.number != nil }?.id
                     ForEach(list) { e in
-                        Button { pick(e) } label: { paper(e, large: e.id == list.first?.id) }.buttonStyle(.plain)
+                        Button { pick(e) } label: { paper(e, large: e.id == top) }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal, 34).animation(.easeOut(duration: 0.35), value: runner.journal.entries.count)
             }
@@ -258,6 +259,7 @@ struct BoardView: View {
                 if let e = hero {
                     Button { pick(e) } label: {
                         VStack(spacing: 4) {
+                            Text(e.printedAt != nil ? "Last printed" : e.number == nil ? e.statusText : "Next to print").font(.title3.weight(.semibold)).foregroundStyle(theme.quiet)
                             Text(e.numberText).font(.system(size: min(box.size.width * 0.62, box.size.height * 0.42), weight: .black)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.2)
                             Text(e.headline).font(.title.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
                             if let t = e.item?.title { Text(t).font(.title3).lineLimit(2).multilineTextAlignment(.center) }

@@ -166,7 +166,7 @@ final class ShowRunner: ObservableObject {
                 if full { lastFull = Date(); unreadable = scan.unreadable } else { unreadable = max(unreadable, scan.unreadable) }
                 if scan.truncated { notice = "This show has more sales than the app can check. Compare the list with your Whatnot orders." }
                 lastCheck = Date(); failedChecks = 0; whatnotError = nil; tokenRejected = false
-                pump()
+                tick()
             } catch {
                 if Task.isCancelled { return }
                 failedChecks += 1
