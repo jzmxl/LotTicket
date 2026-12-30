@@ -1,8 +1,10 @@
-
 name: Build Lot Ticket IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main, v3]
+    paths: ["app/**", ".github/workflows/build-ios.yml"]
 
 permissions:
   contents: read
@@ -10,41 +12,49 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 20
-
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
-
-      - name: Extract source
-        run: |
-          unzip -q LotTicket-X6h-iOS-v2.zip -d source
-          xcodebuild -version
-
-      - name: Test protocol and counter
-        working-directory: source/LotTicket
+      - name: Test
         run: bash Tests/run.sh
-
       - name: Compile unsigned iPhone app
-        working-directory: source/LotTicket
         run: |
           set -o pipefail
-          xcodebuild -project LotTicket.xcodeproj -scheme LotTicket \
-            -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build
-
+          xcodebuild -project LotTicket.xcodeproj -scheme LotTicket -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E 'error|warning:|BUILD' 
       - name: Package unsigned IPA
-        working-directory: source/LotTicket
         run: |
           mkdir -p package/Payload
           cp -R build/Build/Products/Release-iphoneos/LotTicket.app package/Payload/
-          (cd package && zip -qry ../LotTicket-unsigned.ipa Payload)
-          unzip -t LotTicket-unsigned.ipa
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
+          (cd package && zip -qry ../LotTicket.ipa Payload)
+          unzip -t LotTicket.ipa | tail -1
+      - uses: actions/upload-artifact@v4
         with:
-          name: LotTicket-unsigned
-          path: source/LotTicket/LotTicket-unsigned.ipa
+          name: LotTicket
+          path: app/LotTicket.ipa
           if-no-files-found: error
+          retention-days: 30
+
+  pictures:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project LotTicket.xcodeproj -scheme LotTicket -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath simbuild CODE_SIGNING_ALLOWED=NO build | grep -E 'error|BUILD'
+      - run: bash pictures.sh simbuild/Build/Products/Debug-iphonesimulator/LotTicket.app shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: app/shots
           retention-days: 7
